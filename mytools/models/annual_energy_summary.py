@@ -6,10 +6,17 @@ from common.mixins.auto_str import AutoStrMixin
 class AnnualEnergySummary(AutoStrMixin, models.Model):
     class Meta:
         app_label = "mytools"
-        db_table = "annual_energy_summarys"
+        db_table = "annual_energy_summaries"
+        constraints = [
+            models.CheckConstraint(
+                check=models.Q(last_processed_month__gte=0)
+                & models.Q(last_processed_month__lte=12),
+                name="annual_summary_month_0_12",
+            ),
+        ]
 
-    year = models.PositiveIntegerField(null=False, blank=False)
-    last_proccessed_month = models.PositiveSmallIntegerField(
+    year = models.PositiveIntegerField(null=False, blank=False, unique=True)
+    last_processed_month = models.PositiveSmallIntegerField(
         null=False, blank=False, default=0
     )
 

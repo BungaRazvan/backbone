@@ -8,7 +8,7 @@ from mytools.models import InverterDataPoint, ChargePointHistory, AnnualEnergySu
 class AnnualEnergySummaryAdmin(admin.ModelAdmin):
     list_display = (
         "year",
-        "last_proccessed_month",
+        "last_processed_month",
         "grid_import_kwh",
         "grid_export_kwh",
         "home_consumption_kwh",
