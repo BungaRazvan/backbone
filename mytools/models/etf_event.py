@@ -31,7 +31,7 @@ class EtfEvent(models.Model):
 
     @property
     def ee_eligible_shares_list(self):
-        return self.ee_etf.shares.filter(efs_purchase_date__lte=self.ee_ex_date)
+        return self.ee_etf.shares.filter(efs_purchase_date__lt=self.ee_ex_date)
 
     @property
     def ee_eligible_shares_amount(self):
