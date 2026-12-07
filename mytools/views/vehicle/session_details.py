@@ -51,12 +51,17 @@ class VehicleSessionDetailsSerializer(serializers.ModelSerializer):
         raw = obj.route_points if isinstance(obj.route_points, list) else []
         points: list[dict] = []
 
+        last_soc = float(obj.start_soc) if obj.start_soc is not None else None
+        last_soc_ts = None
+        last_range_km = None
+        last_range_ts = None
+        last_engine_active = None
+
         for point in raw:
             if not isinstance(point, dict):
                 continue
 
             signals = point.get("signals")
-
             if not isinstance(signals, dict):
                 signals = {}
 
@@ -69,24 +74,38 @@ class VehicleSessionDetailsSerializer(serializers.ModelSerializer):
             soc = signals.get("soc")
             engine_active = signals.get("engine_active")
             electric_range = signals.get("electric_range_km")
-            # altitude = signals.get("altitude_m")
+
             soc = soc if isinstance(soc, dict) else {}
             engine_active = engine_active if isinstance(engine_active, dict) else {}
             electric_range = electric_range if isinstance(electric_range, dict) else {}
-            # altitude = altitude if isinstance(altitude, dict) else {}
+
+            if soc.get("value") is not None:
+                try:
+                    last_soc = float(soc["value"])
+                    last_soc_ts = soc.get("ts")
+                except (TypeError, ValueError):
+                    pass
+
+            if electric_range.get("value") is not None:
+                try:
+                    last_range_km = float(electric_range["value"])
+                    last_range_ts = electric_range.get("ts")
+                except (TypeError, ValueError):
+                    pass
+
+            if engine_active.get("value") is not None:
+                last_engine_active = bool(engine_active["value"])
 
             points.append(
                 {
                     "ts": point.get("ts"),
                     "lat": lat,
                     "lon": lon,
-                    "soc": soc.get("value"),
-                    "soc_ts": soc.get("ts"),
-                    "engine_active": engine_active.get("value"),
-                    "electric_range_km": electric_range.get("value"),
-                    "electric_range_ts": electric_range.get("ts"),
-                    # "altitude_m": altitude.get("value"),
-                    # "altitude_ts": altitude.get("ts"),
+                    "soc": last_soc,
+                    "soc_ts": last_soc_ts,
+                    "engine_active": last_engine_active,
+                    "electric_range_km": last_range_km,
+                    "electric_range_ts": last_range_ts,
                 }
             )
 
@@ -111,6 +130,22 @@ class VehicleSessionDetailsSerializer(serializers.ModelSerializer):
         points = self._build_points(obj)
         segments: list[dict] = []
 
+        is_pure_ev = (
+            obj.petrol_distance_km is not None
+            and obj.petrol_distance_km == 0
+            and (obj.electric_distance_km or 0) > 0
+        )
+        is_pure_ice = (
+            obj.electric_distance_km is not None
+            and obj.electric_distance_km == 0
+            and (obj.petrol_distance_km or 0) > 0
+        )
+        default_mixed_mode = (
+            "ICE"
+            if (obj.petrol_distance_km or 0) > (obj.electric_distance_km or 0)
+            else "EV"
+        )
+
         for i in range(len(points) - 1):
             p1, p2 = points[i], points[i + 1]
 
@@ -133,41 +168,21 @@ class VehicleSessionDetailsSerializer(serializers.ModelSerializer):
             )
 
             if p1["engine_active"] is not None:
-                propulsion_mode = "ICE" if p1["engine_active"] else "EV"
+                propulsion_mode = "ICE" if bool(p1["engine_active"]) else "EV"
+            elif range_delta is not None and range_delta < 0:
+                propulsion_mode = "EV"
+            elif soc_delta is not None and soc_delta < 0:
+                propulsion_mode = "EV"
+            elif is_pure_ev:
+                propulsion_mode = "EV"
+            elif is_pure_ice:
+                propulsion_mode = "ICE"
             else:
-                propulsion_mode = "UNKNOWN"
+                propulsion_mode = default_mixed_mode
 
-                if (
-                    obj.total_distance_km is not None
-                    and obj.electric_distance_km is not None
-                    and obj.petrol_distance_km is not None
-                ):
-                    if (
-                        obj.electric_distance_km == obj.total_distance_km
-                        and obj.petrol_distance_km == 0
-                    ):
-                        propulsion_mode = "EV"
-                    elif (
-                        obj.petrol_distance_km == obj.total_distance_km
-                        and obj.electric_distance_km == 0
-                    ):
-                        propulsion_mode = "ICE"
-
-                if propulsion_mode == "UNKNOWN" and p1["electric_range_km"] is not None:
-                    if p1["electric_range_km"] > 0:
-                        propulsion_mode = "EV"
-                    elif (
-                        obj.petrol_distance_km is not None
-                        and obj.petrol_distance_km > 0
-                    ):
-                        propulsion_mode = "ICE"
-
-            if soc_delta is None and range_delta is None:
-                is_regen = None
-            else:
-                is_regen = (
-                    soc_delta is not None and soc_delta >= REGEN_SOC_DELTA_PCT
-                ) or (range_delta is not None and range_delta > 0)
+            is_regen = (
+                soc_delta >= REGEN_SOC_DELTA_PCT if soc_delta is not None else False
+            )
 
             segments.append(
                 {
@@ -196,17 +211,13 @@ class VehicleSessionDetailsSerializer(serializers.ModelSerializer):
                 ).quantize(Decimal("0.1"))
             )
 
-        regen_distance_km = (
-            round(
-                sum(
-                    segment["distance_km"]
-                    for segment in route_segments
-                    if segment["is_regen"]
-                ),
-                3,
-            )
-            if any(segment["is_regen"] is not None for segment in route_segments)
-            else None
+        regen_distance_km = round(
+            sum(
+                segment["distance_km"]
+                for segment in route_segments
+                if segment["is_regen"]
+            ),
+            3,
         )
 
         duration_seconds = None

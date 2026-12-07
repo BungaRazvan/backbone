@@ -17,4 +17,5 @@ omit =
     */settings_test.py
     *admin.py
     *urls.py
+    */admin/*
 

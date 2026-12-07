@@ -1,4 +1,5 @@
 from typing import Optional
+from decimal import Decimal
 
 from celery import shared_task
 
@@ -11,7 +12,14 @@ from mytools.models import (
 )
 from datetime import date
 
-from django.db.models import OuterRef, Subquery, DecimalField, F, ExpressionWrapper
+from django.db.models import (
+    DecimalField,
+    ExpressionWrapper,
+    F,
+    OuterRef,
+    Q,
+    Subquery,
+)
 from django.db.models.functions import Coalesce
 
 
@@ -21,28 +29,26 @@ def calculate_yearly_electric_usage(year: Optional[int] = None):
     if year is None:
         year = date.today().year
 
-    annual_summary = (
-        AnnualEnergySummary.objects.filter(
-            last_proccessed_month__gte=0, year__lte=year, last_proccessed_month__lte=12
-        )
-        .order_by("year")
-        .first()
+    zero = Decimal("0")
+    annual_summary, _ = AnnualEnergySummary.objects.update_or_create(
+        year=year,
+        defaults={
+            "last_processed_month": 0,
+            "grid_import_kwh": zero,
+            "grid_export_kwh": zero,
+            "home_consumption_kwh": zero,
+            "total_exported_revenue": zero,
+            "savings": zero,
+            "total_gross_cost": zero,
+            "total_net_cost": zero,
+        },
     )
 
-    if annual_summary is None:
-        annual_summary = AnnualEnergySummary(year=year)
-
-    year = annual_summary.year
-    month = annual_summary.last_proccessed_month + 1
-
-    inverter_data = InverterDataPoint.objects.filter(
-        idp_date__month__gte=month, idp_date__year=year
-    )
+    inverter_data = InverterDataPoint.objects.filter(idp_date__year=year)
 
     tariff_subquery = TariffPeriod.objects.filter(
-        tp_start_date__lte=OuterRef("idp_date"),
-        tp_end_date__gte=OuterRef("idp_date"),
-    )
+        tp_start_date__lte=OuterRef("idp_date")
+    ).filter(Q(tp_end_date__isnull=True) | Q(tp_end_date__gte=OuterRef("idp_date")))
 
     tariff_import_subquery = tariff_subquery.filter(
         tp_standard_import_rate__gt=0,
@@ -59,20 +65,17 @@ def calculate_yearly_electric_usage(year: Optional[int] = None):
         )
     )
 
-    electric_bills = ElectricityBill.objects.filter(
-        e_from_date__month__gte=month,
-        e_from_date__year=year,
-    ).order_by("e_from_date")
+    electric_bills = ElectricityBill.objects.filter(e_from_date__year=year).order_by(
+        "e_from_date"
+    )
 
-    seg_bills = SegBill.objects.filter(
-        s_from_date__month__gte=month,
-        s_from_date__year=year,
-    ).order_by("s_from_date")
+    seg_bills = SegBill.objects.filter(s_from_date__year=year).order_by("s_from_date")
 
     for electric_bill in electric_bills:
         annual_summary.grid_import_kwh += electric_bill.e_kwh_used
-        annual_summary.total_net_cost += electric_bill.pure_energy_cost
-        annual_summary.last_proccessed_month = electric_bill.e_from_date.month
+
+        if electric_bill.pure_energy_cost is not None:
+            annual_summary.total_net_cost += electric_bill.pure_energy_cost
 
     for seg_bill in seg_bills:
         annual_summary.grid_export_kwh += seg_bill.s_kwh_used
@@ -85,4 +88,10 @@ def calculate_yearly_electric_usage(year: Optional[int] = None):
     annual_summary.savings = (
         annual_summary.total_gross_cost - annual_summary.total_net_cost
     )
+    processed_months = (
+        [bill.e_from_date.month for bill in electric_bills]
+        + [bill.s_from_date.month for bill in seg_bills]
+        + [data.idp_date.month for data in inverter_data]
+    )
+    annual_summary.last_processed_month = max(processed_months, default=0)
     annual_summary.save()

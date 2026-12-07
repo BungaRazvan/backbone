@@ -20,6 +20,7 @@ class EtfsDashboardSerializer(serializers.Serializer):
     compounding_cost = serializers.DecimalField(max_digits=20, decimal_places=8)
     cumulative_dividends = serializers.DecimalField(max_digits=20, decimal_places=8)
     dividends_this_month = serializers.DecimalField(max_digits=20, decimal_places=8)
+    dividends_this_year = serializers.DecimalField(max_digits=20, decimal_places=8)
     invested = serializers.SerializerMethodField()
     dividend_roi = serializers.SerializerMethodField()
 
@@ -62,7 +63,7 @@ class EtfsMetrics(APIView):
         eligible_shares_subquery = (
             EtfShare.objects.filter(
                 efs_ef_id=OuterRef("ee_etf_id"),
-                efs_purchase_date__lte=OuterRef("ee_ex_date"),
+                efs_purchase_date__lt=OuterRef("ee_ex_date"),
             )
             .values("efs_ef_id")
             .annotate(total_shares=Sum("efs_amount"))
@@ -78,6 +79,18 @@ class EtfsMetrics(APIView):
                 Sum(
                     F("calculated_shares") * F("ee_pay_per_share"),
                     filter=Q(ee_payment_date__lte=today),
+                ),
+                Decimal("0.0"),
+            ),
+            dividends_this_year=Coalesce(
+                Sum(
+                    F("calculated_shares") * F("ee_pay_per_share"),
+                    filter=Q(
+                        ee_payment_date__range=(
+                            today.replace(month=1, day=1),
+                            today,
+                        )
+                    ),
                 ),
                 Decimal("0.0"),
             ),
