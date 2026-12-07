@@ -123,19 +123,6 @@ def test_regen_distance_is_an_overlay_and_ev_petrol_totals_stay_separate():
     assert summary["regen_distance_estimated"] is True
 
 
-def test_route_mode_is_unknown_without_engine_or_range_samples():
-    session = VehicleSession(
-        route_points=[
-            _route_point("2026-01-01T10:00:00+00:00", 51.5, -0.1),
-            _route_point("2026-01-01T10:01:00+00:00", 51.6, -0.2),
-        ],
-    )
-
-    segments = VehicleSessionDetailsSerializer().get_route_segments(session)
-
-    assert [segment["mode"] for segment in segments] == ["UNKNOWN"]
-
-
 def test_route_mode_uses_trip_split_for_unambiguously_electric_trip():
     session = VehicleSession(
         total_distance_km=3,

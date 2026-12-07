@@ -735,11 +735,22 @@ def save_session(
 
     electric_dist_km = None
     distance_split_source = ""
+    range_drop_km = (
+        (electric_ranges_km[0] - electric_ranges_km[-1])
+        if len(electric_ranges_km) >= 2
+        and electric_ranges_km[0] > electric_ranges_km[-1]
+        else None
+    )
 
     if (
         total_dist_km is not None
         and ev_fraction_pct is not None
         and Decimal("0") <= ev_fraction_pct <= Decimal("100")
+        and not (
+            ev_fraction_pct == Decimal("0")
+            and range_drop_km is not None
+            and range_drop_km > 0
+        )
     ):
         electric_dist_km = (total_dist_km * ev_fraction_pct / Decimal("100")).quantize(
             Decimal("0.01")
@@ -751,10 +762,20 @@ def save_session(
         and total_dist_km > 0
         and len(electric_ranges_km) >= 2
         and electric_ranges_km[0] >= electric_ranges_km[-1] >= 0
+        and range_drop_km is not None
+        and range_drop_km > 0
     ):
-        range_drop_km = electric_ranges_km[0] - electric_ranges_km[-1]
         electric_dist_km = min(total_dist_km, range_drop_km).quantize(Decimal("0.01"))
         distance_split_source = VehicleSession.DistanceSplitSource.ELECTRIC_RANGE_DROP
+    elif (
+        total_dist_km is not None
+        and ev_fraction_pct is not None
+        and Decimal("0") <= ev_fraction_pct <= Decimal("100")
+    ):
+        electric_dist_km = (total_dist_km * ev_fraction_pct / Decimal("100")).quantize(
+            Decimal("0.01")
+        )
+        distance_split_source = VehicleSession.DistanceSplitSource.BMW_REPORTED
 
     petrol_dist_km = None
 
