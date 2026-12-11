@@ -47,11 +47,6 @@ def resolve_ytld_opts(
         "dump_single_json": True,
         "quiet": True,
         "extract_flat": True,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "ios", "mweb"],
-            }
-        },
     }
 
     if not title and ("list=RD" in (url or "") and not allow_rd_playlist):
