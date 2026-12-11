@@ -1,7 +1,7 @@
 # ==========================================
 # STAGE 1: The Builder (Using Full Python Image)
 # ==========================================
-FROM python:3.10-bullseye AS builder
+FROM python:3.11-bookworm AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 # ==========================================
 # STAGE 2: The Final Runtime (Back to Slim!)
 # ==========================================
-FROM  python:3.10-slim-bullseye
+FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
